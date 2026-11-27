@@ -1,6 +1,8 @@
 package rest
 
 import (
+	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -30,7 +32,7 @@ func newFakeUpstream(t *testing.T) *fakeUpstream {
 		f.username, f.password, _ = r.BasicAuth()
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(f.status)
-		_, _ = w.Write([]byte(`{"message":"internal detail"}`))
+		_, _ = w.Write([]byte(`{"message":"GPU stock-out","trace":"internal detail"}`))
 	}))
 	t.Cleanup(f.srv.Close)
 	return f
@@ -170,8 +172,9 @@ func TestUpstreamServerErrorIsHidden(t *testing.T) {
 	s, _, aiapp := newTestServer(t, config.InfraCreateCreate)
 	aiapp.status = http.StatusInternalServerError
 	rec := call(s, http.MethodGet, "/aiweb/api/aiapp/endpoints", "")
-	if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "internal detail") {
-		t.Errorf("got %d %s", rec.Code, rec.Body.String())
+	body := rec.Body.String()
+	if rec.Code != http.StatusInternalServerError || strings.Contains(body, "internal detail") || !strings.Contains(body, "GPU stock-out") {
+		t.Errorf("got %d %s", rec.Code, body)
 	}
 }
 
@@ -215,5 +218,58 @@ func TestReadyz(t *testing.T) {
 	s.ready.Store(false)
 	if rec := call(s, http.MethodGet, readyzPath, ""); rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("not ready: got %d", rec.Code)
+	}
+}
+
+// TestDetachedRouteSurvivesBrowserDisconnect checks that GPU-VM creation keeps going upstream
+// after the console request is cancelled, while an ordinary route is cancelled with it.
+func TestDetachedRouteSurvivesBrowserDisconnect(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		method, path string
+		wantCanceled bool
+	}{
+		{"infraDynamic is detached", http.MethodPost, "/aiweb/api/infra/ns/gpu-vm/infraDynamic", false},
+		{"recommendSpec follows the browser", http.MethodPost, "/aiweb/api/infra/recommendSpec", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			canceled := make(chan bool, 1)
+			infra := &fakeUpstream{}
+			infra.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				// Go notices a closed client connection only after the request body is read.
+				_, _ = io.Copy(io.Discard, r.Body)
+				select {
+				case <-r.Context().Done():
+					canceled <- true
+				case <-time.After(300 * time.Millisecond):
+					canceled <- false
+					w.WriteHeader(http.StatusOK)
+				}
+			}))
+			t.Cleanup(infra.srv.Close)
+			aiapp := newFakeUpstream(t)
+			s := New(testConfig(infra, aiapp, config.InfraCreateCreate), fstest.MapFS{"index.html": {Data: []byte("console")}})
+
+			ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+			defer cancel()
+			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(`{}`)).WithContext(ctx)
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set(RequestHeader, "1")
+			s.echo.ServeHTTP(httptest.NewRecorder(), req)
+
+			if got := <-canceled; got != tc.wantCanceled {
+				t.Errorf("upstream canceled = %v, want %v", got, tc.wantCanceled)
+			}
+		})
+	}
+}
+
+func TestQueryValueRule(t *testing.T) {
+	s, infra, _ := newTestServer(t, config.InfraCreateReview)
+	if rec := call(s, http.MethodGet, "/aiweb/api/infra/ns/gpu-vm/infra/x?option=accessinfo", ""); rec.Code != http.StatusBadRequest || infra.path != "" {
+		t.Errorf("option=accessinfo: got %d, forwarded to %q", rec.Code, infra.path)
+	}
+	if rec := call(s, http.MethodGet, "/aiweb/api/infra/ns/gpu-vm/infra/x?option=status", ""); rec.Code != http.StatusOK {
+		t.Errorf("option=status: got %d", rec.Code)
 	}
 }

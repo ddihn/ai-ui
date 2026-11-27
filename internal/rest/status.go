@@ -56,9 +56,14 @@ func (s *Server) RestGetStatus(c echo.Context) error {
 	return c.JSON(http.StatusOK, model.StatusResp{InfraCreateMode: string(s.cfg.InfraCreateMode), Dependencies: deps})
 }
 
+// probeTimeout bounds one readiness check of an upstream API.
+const probeTimeout = 5 * time.Second
+
 // probe calls the target's readiness endpoint.
 func probe(ctx context.Context, t *upstream.Target) model.DependencyStatus {
 	st := model.DependencyStatus{Name: t.Name, URL: t.BaseURL}
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
 	start := time.Now()
 	resp, err := t.Do(ctx, http.MethodGet, "/readyz", "", nil, http.Header{})
 	st.LatencyMs = time.Since(start).Milliseconds()

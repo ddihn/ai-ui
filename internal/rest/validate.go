@@ -23,16 +23,25 @@ func checkParams(c echo.Context) string {
 	return ""
 }
 
-// checkQuery returns a message for the first query key outside allowed.
-func checkQuery(q url.Values, allowed []string) string {
+// checkQuery returns a message for the first query key or value the rule does not allow.
+func checkQuery(q url.Values, rule queryRule) string {
 	keys := make([]string, 0, len(q))
 	for k := range q {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		if !slices.Contains(allowed, k) {
+		values, ok := rule[k]
+		if !ok {
 			return "Unsupported query parameter: " + k
+		}
+		if values == nil {
+			continue
+		}
+		for _, v := range q[k] {
+			if !slices.Contains(values, v) {
+				return "Unsupported value for " + k
+			}
 		}
 	}
 	return ""

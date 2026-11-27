@@ -47,8 +47,8 @@ func New(cfg *config.Config, console fs.FS) *Server {
 	s := &Server{
 		cfg:   cfg,
 		echo:  e,
-		infra: upstream.NewBasicAuthTarget("AI-Infra", cfg.InfraURL, cfg.InfraUsername, cfg.InfraPassword, cfg.UpstreamTimeout),
-		aiapp: upstream.NewBearerTarget("AI-App", cfg.AIAppURL, cfg.AIAppToken, cfg.UpstreamTimeout),
+		infra: upstream.NewBasicAuthTarget("AI-Infra", cfg.InfraURL, cfg.InfraUsername, cfg.InfraPassword),
+		aiapp: upstream.NewBearerTarget("AI-App", cfg.AIAppURL, cfg.AIAppToken),
 	}
 
 	e.Use(middleware.Recover())
@@ -79,8 +79,8 @@ func (s *Server) Start(ctx context.Context) error {
 	srv := &http.Server{
 		Handler:           s.echo,
 		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       10 * time.Minute, // application uploads can be large
-		WriteTimeout:      s.cfg.UpstreamTimeout + 30*time.Second,
+		ReadTimeout:       10 * time.Minute,                    // application uploads can be large
+		WriteTimeout:      s.cfg.UpstreamTimeout + writeMargin, // forwarded routes set their own deadline
 		IdleTimeout:       2 * time.Minute,
 	}
 

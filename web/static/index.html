@@ -4,40 +4,32 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AI-MCMP Web Portal</title>
-<style>
-  body { margin: 0; font: 15px/1.6 system-ui, sans-serif; background: #F4F6F9; color: #111827; }
-  main { max-width: 720px; margin: 48px auto; padding: 0 16px; }
-  h1 { display: flex; align-items: center; gap: 12px; font-size: 24px; }
-  h1 img { width: 40px; height: 40px; }
-  table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #E3E7ED; border-radius: 12px; overflow: hidden; }
-  th, td { padding: 10px 14px; text-align: left; border-top: 1px solid #EEF1F5; font-size: 14px; }
-  th { background: #F8F9FB; color: #5B6474; font-weight: 600; border-top: 0; }
-  .ok { color: #166534; } .bad { color: #991B1B; }
-</style>
+<link rel="icon" href="ai-mcmp-logo.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans+KR:wght@400;500;600;700&amp;display=swap">
+<link rel="stylesheet" href="css/app.css">
+<script type="module" src="js/app.js"></script>
 </head>
 <body>
-<main>
-  <h1><img src="ai-mcmp-logo.png" alt="">AI-MCMP Web Portal</h1>
-  <p>연동 상태 확인용 임시 화면입니다. 포털 화면은 이어서 옮깁니다.</p>
-  <p>GPU-VM 생성 모드: <b id="mode">확인 중</b></p>
-  <table>
-    <thead><tr><th>대상</th><th>주소</th><th>상태</th><th>응답</th></tr></thead>
-    <tbody id="deps"><tr><td colspan="4">확인 중…</td></tr></tbody>
-  </table>
-</main>
-<script>
-{
-  const tbody = document.getElementById('deps');
-  const cell = (text, cls) => { const td = document.createElement('td'); td.textContent = text; if (cls) td.className = cls; return td; };
-  fetch('/aiweb/api/status').then((r) => r.json()).then((s) => {
-    document.getElementById('mode').textContent = s.infraCreateMode === 'create' ? 'create (실제 생성)' : 'review (검증만, 생성 안 함)';
-    tbody.replaceChildren(...s.dependencies.map((d) => {
-      const tr = document.createElement('tr');
-      tr.append(cell(d.name), cell(d.url), cell(d.message, d.reachable && d.message === 'Ready' ? 'ok' : 'bad'), cell(d.latencyMs + 'ms'));
-      return tr;
-    }));
-  }).catch(() => { tbody.replaceChildren(); const tr = document.createElement('tr'); tr.append(cell('AI-Web 상태를 읽지 못했습니다.', 'bad')); tbody.append(tr); });
-}
-</script>
+<div id="splash" role="dialog" aria-modal="true" aria-labelledby="splash-title" tabindex="-1" hidden>
+  <div id="splash-box">
+    <div id="splash-mark" aria-hidden="true">
+      <svg id="splash-orbit" viewBox="0 0 196 196" fill="none" width="100%" height="100%">
+        <circle cx="98" cy="98" r="92" stroke="rgba(255,255,255,.12)" stroke-dasharray="2 6"></circle>
+        <circle cx="98" cy="98" r="72" stroke="rgba(147,197,253,.18)"></circle>
+        <circle cx="98" cy="6" r="5" fill="#F59E0B"></circle>
+        <circle cx="177.7" cy="144" r="5" fill="#3B82F6"></circle>
+        <circle cx="18.3" cy="144" r="5" fill="#10B981"></circle>
+      </svg>
+      <div class="mcmp-logo"></div>
+    </div>
+    <h1 id="splash-title"><span class="wm">AI-MCMP</span>하나의 클라우드를 넘어, 하나의 AI 컴퓨팅 인프라로</h1>
+    <p id="splash-text">서로 다른 컴퓨팅 환경의 아키텍처를 유연하게 융합함으로써<br>하부 시스템의 난제는 플랫폼이 온전히 감당하여 세상에 막힘없는 AI 서비스를 제공합니다.</p>
+    <div id="splash-foot"><div id="splash-load" aria-hidden="true"><span></span></div></div>
+  </div>
+</div>
+<div class="app">
+  <nav class="side" aria-label="주 메뉴" id="side"></nav>
+  <main class="main" id="main"></main>
+</div>
 </body>
 </html>

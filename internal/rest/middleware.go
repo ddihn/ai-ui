@@ -22,8 +22,8 @@ const RequestHeader = "X-AIWeb-Request"
 
 // consoleCSP limits the console to its own scripts, styles and API, plus Google Fonts.
 const consoleCSP = "default-src 'self'; img-src 'self' data:; " +
-	"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; " +
-	"script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+	"style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; " +
+	"script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 
 // requestLogger logs one line per API request, without bodies or credentials.
 func requestLogger() echo.MiddlewareFunc {
