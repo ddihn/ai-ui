@@ -1,7 +1,8 @@
 // Service operation: one node's deployments (logs, take down, redeploy), VM control, endpoints, remote command.
-import { h, badge, section, errorBox, toast, mask, cspTag, money, confirmButton, fill } from '../dom.js';
+import { h, badge, section, errorBox, toast, mask, cspTag, money, confirmButton, fill, moreButton, facts, cspName, emptyState, goButton } from '../dom.js';
 import { infra, aiapp, enc } from '../api.js';
-import { loadNodes, loadEndpoints, nodeStatusBadge, deploymentBadge } from '../data.js';
+import { loadNodes, loadEndpoints, nodeStatusBadge, deploymentBadge, isRunning } from '../data.js';
+import { showNode, showDeployment } from '../details.js';
 import { follow } from '../progress.js';
 import { createPager } from '../pager.js';
 
@@ -10,7 +11,7 @@ const ACTIVE = new Set(['running', 'pending', 'deploying', 'partial', 'failed', 
 export async function render(root, ctx) {
   const [nodes, byNode, depResp] = await Promise.all([loadNodes(ctx.ns), loadEndpoints(ctx.ns), aiapp('GET', '/deployments', { query: { nsId: ctx.ns, limit: 1000 } })]);
   if (!nodes.length) {
-    fill(root, h('section', { class: 'card empty' }, 'GPU-VM이 없습니다. ', h('a', { href: '#/deploy-vm', text: 'GPU-VM 생성' })));
+    fill(root, h('section', { class: 'card' }, emptyState('GPU-VM이 없습니다.', goButton('GPU-VM 생성', '#/deploy-vm', true))));
     return null;
   }
   const deployments = depResp.data.deployments || [];
@@ -88,6 +89,7 @@ export async function render(root, ctx) {
       h('div', { class: 'mono', text: (((d.nodes || [])[0] || {}).ports || []).join(', ') || '—' }),
       h('div', {}, badge(cls, label)),
       h('div', { class: 'row' },
+        h('button', { type: 'button', class: 'btn btn-sm', text: '상세', onclick: () => showDeployment(d.id) }),
         h('button', { type: 'button', class: 'btn btn-sm', text: '로그', onclick: () => showLogs(d) }),
         d.status === 'running' || d.status === 'remove-failed' ? confirmButton('내리기', '정말 내리기', '', () => takeDown(d)) : null,
         failed ? h('button', { type: 'button', class: 'btn btn-sm btn-go', text: '다시 배포', onclick: () => heal(d) }) : null));
@@ -106,7 +108,12 @@ export async function render(root, ctx) {
       setTimeout(() => render(root, ctx), 1500);
     } catch (err) { toast('요청하지 못했습니다: ' + err.message, true); }
   };
-  const ctlBtn = (action, label, cls) => h('button', { type: 'button', class: 'btn btn-sm ' + (cls || ''), text: label, disabled: !ctlDep, onclick: () => control(action) });
+  // Each action only makes sense from some node states: suspend and reboot a running node, resume a suspended one.
+  const running = isRunning(node);
+  const suspended = /^suspended$/i.test(node.status);
+  const allowed = { suspend: running, reboot: running, resume: suspended };
+  const ctlBtn = (action, label, cls) => h('button', { type: 'button', class: 'btn btn-sm ' + (cls || ''), text: label,
+    disabled: !ctlDep || !allowed[action], title: ctlDep && !allowed[action] ? `지금 상태(${node.status})에서는 할 수 없습니다` : null, onclick: () => control(action) });
   const [vcls, vlabel] = nodeStatusBadge(node.status);
 
   const endpoints = [...ep.app.map((e) => [`AI 응용 · ${e.name}`, e.available ? ((e.urls || [])[0] || {}).url : '', e]),
@@ -127,28 +134,29 @@ export async function render(root, ctx) {
   fill(root,
     h('div', { class: 'head' }, h('div', {}, h('h1', { text: '서비스 운영' }))),
     tabs,
-    h('section', { class: 'card panel', style: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center' } },
-      h('div', { class: 'cell' },
-        h('div', { class: 'row' }, h('h2', { class: 'h2 mono', text: node.id }), badge(vcls, vlabel)),
-        h('div', { class: 'row cap', text: `${node.infraId} · ${node.csp} ${node.zone || node.region} · ${node.spec} · ${node.gpu} · 공인 IP ${node.ip || '—'} · ${money(node.cost)}/시간` })),
-      h('div', { class: 'cell', style: { alignItems: 'flex-end' } },
-        h('div', { class: 'row' }, ctlBtn('suspend', '정지'), ctlBtn('resume', '재개', 'btn-go'), ctlBtn('reboot', '재부팅'),
-          ctlDep ? confirmButton('종료', '정말 종료 (VM 삭제)', 'btn-danger', () => control('terminate')) : h('button', { type: 'button', class: 'btn btn-sm btn-danger', disabled: true, text: '종료' })),
-        ctlDep ? null : h('span', { class: 'cap', text: '배포가 없는 VM은 대시보드의 「인프라 삭제」로 정리합니다.' }))),
+    h('section', { class: 'card panel' },
+      h('div', { class: 'row-between', style: { flexWrap: 'wrap', gap: '12px', alignItems: 'flex-start' } },
+        h('div', { class: 'row' }, h('h2', { class: 'h2 mono', text: node.id }), badge(vcls, vlabel),
+          moreButton('VM 상세', () => showNode(ctx.ns, node.infraId, node.id))),
+        h('div', { class: 'cell', style: { alignItems: 'flex-end' } },
+          h('div', { class: 'row' }, ctlBtn('suspend', '정지'), ctlBtn('resume', '재개', 'btn-go'), ctlBtn('reboot', '재부팅'),
+            ctlDep ? confirmButton('종료', '정말 종료 (VM 삭제)', 'btn-danger', () => control('terminate')) : h('button', { type: 'button', class: 'btn btn-sm btn-danger', disabled: true, text: '종료' })))),
+      facts([['인프라', node.infraId, true], ['위치', `${cspName(node.csp)} ${node.zone || node.region}`], ['스펙', node.spec, true],
+        ['GPU', node.gpu], ['공인 IP', node.ip || '—', true], ['비용', `${money(node.cost)} / 시간`]])),
     h('div', { class: 'cols' },
       h('div', { class: 'col-main' },
         h('section', { class: 'card', style: { overflow: 'hidden' } },
           h('div', { class: 'row-between', style: { padding: '16px 20px' } }, h('h2', { class: 'h2', text: '배포된 서비스' })),
           h('div', { class: 'scroll' }, h('div', { role: 'table', style: { minWidth: '720px' } },
             h('div', { class: 'tbl tbl-h tbl-dep', role: 'row' }, ...['유형', '구성', '포트', '상태', '작업'].map((t) => h('span', { text: t }))),
-            depBody, mine.length ? null : h('div', { class: 'empty' }, '배포된 서비스가 없습니다. ', h('a', { href: '#/deploy-inference', text: '추론 서비스 배포' })))),
+            depBody, mine.length ? null : emptyState('배포된 서비스가 없습니다.', goButton('추론 서비스 배포', '#/deploy-inference', true), goButton('AI 응용 배포', '#/deploy-app')))),
           h('div', { style: { padding: '0 20px' } }, depPager.el),
           h('div', { style: { padding: '12px 20px', borderTop: '1px solid #EEF1F5' } },
             h('span', { class: 'cap', text: '내리기는 컨테이너만 내리고 모델 가중치와 연 포트는 남깁니다.' })), opBox),
         logSection,
         section('원격 명령',
           h('div', { class: 'row' }, h('div', { style: { flex: '1 1 260px' } }, cmdInput),
-            h('button', { type: 'button', class: 'btn', text: '실행', disabled: ctx.mode === 'review', onclick: runCmd })), cmdOut)),
+            h('button', { type: 'button', class: 'btn', text: '실행', disabled: ctx.mode === 'review' || !running, title: running ? null : 'GPU-VM이 실행 중일 때만 실행할 수 있습니다', onclick: runCmd })), cmdOut)),
       h('aside', { class: 'col-side' },
         section('접속 주소',
           endpoints.length ? endpoints.map(([label, url, e]) => h('div', { class: 'ep' }, h('span', { class: 'cap', text: label }),

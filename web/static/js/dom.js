@@ -61,7 +61,25 @@ export const ICONS = {
   check: ['M5 12.5l4.5 4.5L19 7.5'],
   chevron: ['m6 9 6 6 6-6'],
   refresh: ['M21 12a9 9 0 1 1-3-6.7', 'M21 3v6h-6'],
+  info: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M12 11v5', 'M12 8h.01'],
+  arrow: ['M5 12h14', 'm13 6 6 6-6 6'],
 };
+
+/** goButton is a button-styled link to the next screen. */
+export const goButton = (label, href, primary = false) => h('a', { class: 'btn btn-sm btn-next' + (primary ? ' btn-primary' : ''), href }, label, icon(ICONS.arrow, 15));
+
+/** emptyState shows a message with the actions that fill it, on their own line. */
+export const emptyState = (text, ...actions) => h('div', { class: 'empty' }, h('p', { class: 'empty-t', text }), actions.length ? h('div', { class: 'empty-a' }, ...actions) : null);
+
+/** doneMessage is a success box: what happened on the left, where to go next on the right. */
+export const doneMessage = (kids, action) => h('div', { class: 'msg m-ok msg-act' }, h('div', { class: 'cell', style: { minWidth: 0 } }, ...[kids].flat()), action || null);
+
+/** facts lays out label/value pairs as a grid of small labelled cells; empty values are skipped. */
+export const facts = (pairs) => h('dl', { class: 'facts' }, ...pairs.filter(([, v]) => v !== '' && v != null)
+  .map(([k, v, mono]) => h('div', { class: 'fact' }, h('dt', { text: k }), h('dd', { class: mono ? 'mono' : '', text: String(v) }))));
+
+/** moreButton is the small "상세" button that opens a detail dialog. */
+export const moreButton = (label, onclick, title) => h('button', { type: 'button', class: 'more-btn', title: title || label, 'aria-label': title || label, onclick }, icon(ICONS.info, 14), label);
 
 export const badge = (cls, text) => h('span', { class: 'badge ' + cls, text });
 export const cspTag = (csp, extra) => h('span', { class: 'csp csp-' + cspName(csp) }, h('span', { class: 'dot' }), cspName(csp), extra ? ' · ' + extra : '');

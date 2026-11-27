@@ -1,8 +1,9 @@
 // AI application deployment: target node → uploaded app → inference connection → POST /deployments.
-import { h, section, errorBox, toast, mask, fill, add } from '../dom.js';
-import { aiapp } from '../api.js';
+import { h, section, errorBox, toast, mask, fill, add, moreButton, doneMessage, goButton } from '../dom.js';
+import { aiapp, enc } from '../api.js';
 import { loadNodes, loadEndpoints } from '../data.js';
-import { stepBar, targetPicker, targetOf, actionBar } from '../target.js';
+import { stepBar, targetPicker, targetOf, targetBlocker, actionBar } from '../target.js';
+import { showAppVersion } from '../details.js';
 import { follow } from '../progress.js';
 import { createPager } from '../pager.js';
 
@@ -15,10 +16,13 @@ const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
 
 export async function render(root, ctx) {
   const [nodes, byNode, appsResp] = await Promise.all([loadNodes(ctx.ns), loadEndpoints(ctx.ns), aiapp('GET', '/apps', { query: { limit: 1000 } })]);
-  const apps = (appsResp.data.apps || []).map((a) => ({ name: a.name, latest: (a.versions || []).reduce((x, v) => (!x || v.version > x.version ? v : x), null) })).filter((a) => a.latest);
+  const byNewest = (versions) => [...(versions || [])].sort((x, y) => y.version - x.version);
+  const apps = (appsResp.data.apps || []).map((a) => ({ name: a.name, versions: byNewest(a.versions) })).filter((a) => a.versions.length)
+    .map((a) => ({ ...a, latest: a.versions[0] }));
   const inferences = Object.values(byNode).flatMap((v) => v.inference).filter((e) => e.available);
-  const st = { node: nodes[0] || null, app: apps[0] || null, inf: null, bind: true, env: [] };
+  const st = { node: nodes[0] || null, app: apps[0] || null, ver: apps[0] ? apps[0].latest : null, inf: null, bind: true, env: [] };
   let stopFollow = null;
+  let appToken = 0; // versions read for an app the user has since left are dropped
 
   const targetBox = h('div');
   const appBox = h('div');
@@ -43,10 +47,31 @@ export async function render(root, ctx) {
   function drawApps() {
     fill(appBox, apps.length ? h('div', { class: 'grid3' }, ...appPager.slice(apps).map((a) => {
       const on = st.app && st.app.name === a.name;
-      return h('button', { type: 'button', class: 'opt' + (on ? ' opt-on' : ''), 'aria-pressed': String(!!on), onclick: () => { st.app = a; redraw(); } },
+      return h('button', { type: 'button', class: 'opt' + (on ? ' opt-on' : ''), 'aria-pressed': String(!!on), onclick: () => pickApp(a) },
         h('span', { class: 'row' }, h('b', { text: a.name }), h('span', { class: 'cap mono', text: 'v' + a.latest.version })),
         h('span', { class: 'cap mono', text: '포트 ' + ((a.latest.ports || []).join(', ') || '없음') }));
-    })) : h('p', { class: 'note', text: '올라온 AI 응용이 없습니다.' }), appPager.el);
+    })) : h('p', { class: 'note', text: '올라온 AI 응용이 없습니다.' }), appPager.el,
+    st.app ? h('div', { class: 'row', style: { marginTop: '4px' } },
+      h('label', { class: 'lbl', for: 'app-ver', text: '버전' }),
+      h('select', { id: 'app-ver', class: 'inp inp-sel mono', style: { maxWidth: '220px' }, onchange: (e) => { st.ver = st.app.versions.find((v) => String(v.version) === e.target.value) || st.app.latest; redraw(); } },
+        ...st.app.versions.map((v) => h('option', { value: String(v.version), selected: st.ver && v.version === st.ver.version ? true : null, text: `v${v.version}` + (v === st.app.latest ? ' (최신)' : '') }))),
+      moreButton('버전 상세', () => showAppVersion(st.app.name, st.ver.version))) : null);
+  }
+
+  // Picking an app reads its versions again, so a version uploaded after the screen opened can be chosen.
+  async function pickApp(a) {
+    const token = ++appToken;
+    st.app = a; st.ver = a.latest;
+    redraw();
+    try {
+      const { data } = await aiapp('GET', `/apps/${enc(a.name)}`);
+      if (token !== appToken) return;
+      const versions = byNewest(data.versions);
+      if (!versions.length) return;
+      Object.assign(a, { versions, latest: versions[0] });
+      st.ver = versions.find((v) => st.ver && v.version === st.ver.version) || versions[0];
+      redraw();
+    } catch (err) { if (token === appToken) toast('응용 버전을 읽지 못했습니다: ' + err.message, true); }
   }
   function drawInferences() {
     fill(infBox,
@@ -101,12 +126,14 @@ export async function render(root, ctx) {
     const err = envError();
     fill(summaryBox,
       kv('대상', st.node ? `${ctx.ns} / ${st.node.infraId} / ${st.node.id}` : ''),
-      kv('AI 응용', st.app ? `${st.app.name} v${st.app.latest.version}` : ''),
-      kv('포트', st.app ? (st.app.latest.ports || []).join(', ') : ''),
+      kv('AI 응용', st.app ? `${st.app.name} v${st.ver.version}` : ''),
+      kv('포트', st.app ? (st.ver.ports || []).join(', ') : ''),
       kv('추론 연결', st.inf && st.bind ? `${st.inf.runtimeId} · ${st.inf.modelId} (${st.inf.nodeId})` : '연결 안 함'),
       err ? h('div', { class: 'err', text: err }) : null);
-    deployBtn.disabled = !(st.node && st.app) || !!err || !!stopFollow;
-    bar.setText(st.app ? `${st.app.name} v${st.app.latest.version}` : 'AI 응용을 고르세요',
+    const blocker = targetBlocker(st.node);
+    if (blocker && st.node) add(summaryBox, h('div', { class: 'msg m-warn', text: blocker }));
+    deployBtn.disabled = !!blocker || !st.app || !st.ver || !!err || !!stopFollow;
+    bar.setText(st.app ? `${st.app.name} v${st.ver.version}` : 'AI 응용을 고르세요',
       [st.node ? st.node.id : '대상 GPU-VM 없음', st.inf && st.bind ? `추론 연결 ${st.inf.runtimeId} · ${st.inf.modelId}` : '추론 연결 안 함'].join(' · '));
   }
 
@@ -117,7 +144,7 @@ export async function render(root, ctx) {
     const env = { ...connectionEnv() };
     for (const { k, v } of st.env) if (k) env[k] = v;
     const p = preset();
-    const app = { name: st.app.name, version: st.app.latest.version };
+    const app = { name: st.app.name, version: st.ver.version };
     if (Object.keys(env).length) app.env = env;
     if (st.bind && sameNode() && p.baseUrlEnv) {
       app.inferenceBinding = { deploymentId: st.inf.deploymentId, baseUrlEnv: p.baseUrlEnv, ...(p.apiKeyEnv ? { apiKeyEnv: p.apiKeyEnv } : {}), native: st.inf.runtimeId === 'ollama' };
@@ -127,7 +154,7 @@ export async function render(root, ctx) {
       toast('배포 요청을 접수했습니다');
       stopFollow = follow(progressBox, data.id, (pr) => {
         stopFollow = null;
-        if (pr.running) add(progressBox, h('div', { class: 'msg m-ok' }, 'AI 응용 실행 중 · ', h('a', { href: '#/service?node=' + encodeURIComponent(st.node.key), text: '서비스 운영에서 주소 보기' })));
+        if (pr.running) add(progressBox, doneMessage(h('b', { text: 'AI 응용 실행 중' }), goButton('접속 주소 보기', '#/service?node=' + encodeURIComponent(st.node.key), true)));
         drawSummary();
       });
     } catch (err) {

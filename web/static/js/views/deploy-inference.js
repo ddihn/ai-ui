@@ -1,8 +1,9 @@
 // Inference service deployment: target node → runtime → model (with artifact) → POST /deployments.
-import { h, badge, section, errorBox, toast, fill, add, openDialog } from '../dom.js';
+import { h, badge, section, errorBox, toast, fill, add, openDialog, moreButton, doneMessage, goButton } from '../dom.js';
 import { aiapp, enc } from '../api.js';
 import { loadNodes, loadEndpoints, fitOf } from '../data.js';
-import { stepBar, targetPicker, targetOf, actionBar } from '../target.js';
+import { stepBar, targetPicker, targetOf, targetBlocker, actionBar } from '../target.js';
+import { showRuntime, showModel } from '../details.js';
 import { follow } from '../progress.js';
 import { createPager } from '../pager.js';
 
@@ -12,6 +13,7 @@ export async function render(root, ctx) {
   const runtimes = rtResp.data.runtimes || [];
   const st = { node: nodes[0] || null, runtime: runtimes[0] ? runtimes[0].id : '', task: '', model: null, artifact: null, models: [], q: '' };
   let stopFollow = null;
+  let modelToken = 0; // a model list answer for an earlier runtime or task is dropped
 
   const targetBox = h('div');
   const runtimeBox = h('div', { class: 'grid3' });
@@ -43,15 +45,17 @@ export async function render(root, ctx) {
   })));
 
   async function loadModels() {
+    const token = ++modelToken;
     fill(modelBox, h('p', { class: 'note', text: '모델 목록을 불러오는 중…' }));
     try {
       const { data } = await aiapp('GET', '/models', { query: { deployable: 'true', runtimeId: st.runtime, task: st.task, limit: 1000 } });
+      if (token !== modelToken) return;
       st.models = (data.models || []).map((m) => ({ m, a: (m.artifacts || []).find((a) => (a.runtimes || []).some((r) => r.runtimeId === st.runtime)) })).filter((x) => x.a);
       modelPager.reset();
       if (!st.models.some((x) => st.model && x.m.id === st.model.id)) { st.model = null; st.artifact = null; }
       drawModels();
-    } catch (err) { fill(modelBox, errorBox(err)); }
-    drawSummary();
+    } catch (err) { if (token === modelToken) fill(modelBox, errorBox(err)); }
+    if (token === modelToken) drawSummary();
   }
 
   // The model list is paged on the client, so search covers every deployable model, not just one page.
@@ -105,11 +109,15 @@ export async function render(root, ctx) {
     const kv = (k, v) => h('div', { class: 'kv' }, h('dt', { text: k }), h('dd', { text: v || '—' }));
     fill(summaryBox,
       kv('대상', st.node ? `${ctx.ns} / ${st.node.infraId} / ${st.node.id}` : ''), kv('GPU', st.node && st.node.gpu),
-      kv('Runtime', (runtimes.find((r) => r.id === st.runtime) || {}).image), kv('Model', st.model ? `${st.model.name || st.model.id} · ${st.artifact.id}` : ''));
+      kv('Runtime', (runtimes.find((r) => r.id === st.runtime) || {}).image), kv('Model', st.model ? `${st.model.name || st.model.id} · ${st.artifact.id}` : ''),
+      h('div', { class: 'row', style: { paddingTop: '8px' } },
+        st.runtime ? moreButton('Runtime 상세', () => showRuntime(st.runtime)) : null,
+        st.model ? moreButton('모델 상세', () => showModel(st.model.id)) : null));
+    const blocker = targetBlocker(st.node);
     const [fcls, flabel] = st.artifact && st.node ? fitOf(st.artifact.sizeGiB, st.node.vram) : ['b-unknown', ''];
-    fill(fitBox, st.model ? h('div', { class: 'msg ' + (fcls === 'b-ok' ? 'm-ok' : 'm-warn'),
+    fill(fitBox, blocker && st.node ? h('div', { class: 'msg m-warn', text: blocker }) : null, st.model ? h('div', { class: 'msg ' + (fcls === 'b-ok' ? 'm-ok' : 'm-warn'),
       text: fcls === 'b-ok' ? 'GPU 메모리에 여유가 있습니다.' : fcls === 'b-tight' ? 'GPU 메모리가 빠듯합니다.' : `GPU 메모리 적합도: ${flabel || '모름'}` }) : null);
-    deployBtn.disabled = !(st.node && st.model) || !!stopFollow;
+    deployBtn.disabled = !!blocker || !st.model || !!stopFollow;
     composeBtn.disabled = !st.model;
     bar.setText(st.model ? (st.model.name || st.model.id) : '모델을 고르세요',
       [st.node ? st.node.id : '대상 GPU-VM 없음', st.runtime, st.artifact ? st.artifact.id : ''].filter(Boolean).join(' · '));
@@ -127,7 +135,7 @@ export async function render(root, ctx) {
         stopFollow = null;
         const node = (p.nodes || [])[0] || {};
         add(progressBox, p.running
-          ? h('div', { class: 'msg m-ok' }, '추론 서비스 실행 중 · ', h('span', { class: 'mono', text: node.serviceUrl || '' }), ' ', h('a', { href: '#/deploy-app', text: 'AI 응용 배포로' }))
+          ? doneMessage([h('b', { text: '추론 서비스 실행 중' }), h('span', { class: 'mono', style: { overflowWrap: 'anywhere' }, text: node.serviceUrl || '' })], goButton('AI 응용 배포', '#/deploy-app', true))
           : null);
         drawSummary();
       });

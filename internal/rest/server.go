@@ -59,6 +59,7 @@ func New(cfg *config.Config, console fs.FS) *Server {
 		e.Use(basicAuth(cfg.Username, cfg.Password))
 	}
 	e.Use(sameOriginGuard())
+	e.Use(noCache())
 
 	e.GET(readyzPath, s.RestGetReadyz)
 	e.GET(statusPath, s.RestGetStatus)

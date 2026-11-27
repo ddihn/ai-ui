@@ -22,6 +22,7 @@ type fakeUpstream struct {
 	auth     string
 	username string
 	password string
+	body     string // answer body; empty means a fixed error-like message
 }
 
 func newFakeUpstream(t *testing.T) *fakeUpstream {
@@ -32,7 +33,11 @@ func newFakeUpstream(t *testing.T) *fakeUpstream {
 		f.username, f.password, _ = r.BasicAuth()
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(f.status)
-		_, _ = w.Write([]byte(`{"message":"GPU stock-out","trace":"internal detail"}`))
+		body := f.body
+		if body == "" {
+			body = `{"message":"GPU stock-out","trace":"internal detail"}`
+		}
+		_, _ = w.Write([]byte(body))
 	}))
 	t.Cleanup(f.srv.Close)
 	return f
@@ -271,5 +276,49 @@ func TestQueryValueRule(t *testing.T) {
 	}
 	if rec := call(s, http.MethodGet, "/aiweb/api/infra/ns/gpu-vm/infra/x?option=status", ""); rec.Code != http.StatusOK {
 		t.Errorf("option=status: got %d", rec.Code)
+	}
+}
+
+func TestNodeAnswersLoseThePassword(t *testing.T) {
+	s, infra, _ := newTestServer(t, config.InfraCreateReview)
+	infra.body = `{"infra":[{"id":"i1","node":[{"id":"n1","nodeUserPassword":"secret","publicIP":"1.2.3.4"}]}]}`
+	for _, path := range []string{"/aiweb/api/infra/ns/ns1/infra", "/aiweb/api/infra/ns/ns1/infra/i1/node/n1"} {
+		rec := call(s, http.MethodGet, path, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status %d", path, rec.Code)
+		}
+		if strings.Contains(rec.Body.String(), "secret") || strings.Contains(rec.Body.String(), "nodeUserPassword") {
+			t.Fatalf("%s: password relayed: %s", path, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), "1.2.3.4") {
+			t.Fatalf("%s: other fields lost: %s", path, rec.Body.String())
+		}
+	}
+
+	infra.body = "not json"
+	if rec := call(s, http.MethodGet, "/aiweb/api/infra/ns/ns1/infra", ""); rec.Code != http.StatusBadGateway {
+		t.Fatalf("non-JSON answer: status %d, want 502", rec.Code)
+	}
+}
+
+func TestEscapedSpecIDIsDecoded(t *testing.T) {
+	s, infra, _ := newTestServer(t, config.InfraCreateReview)
+	rec := call(s, http.MethodGet, "/aiweb/api/infra/provisioning/risk/aws%2Bus-east-1%2Bg6.2xlarge?cspImageName=ubuntu", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	if infra.path != "/tumblebug/provisioning/risk/aws+us-east-1+g6.2xlarge" || infra.query != "cspImageName=ubuntu" {
+		t.Fatalf("forwarded %s?%s", infra.path, infra.query)
+	}
+	if rec := call(s, http.MethodGet, "/aiweb/api/infra/provisioning/risk/%2E%2E", ""); rec.Code != http.StatusBadRequest {
+		t.Fatalf("escaped dot-dot: status %d, want 400", rec.Code)
+	}
+}
+
+func TestConsoleFilesAreNotCached(t *testing.T) {
+	s, _, _ := newTestServer(t, config.InfraCreateReview)
+	rec := call(s, http.MethodGet, "/", "")
+	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-cache" {
+		t.Fatalf("status %d, Cache-Control %q", rec.Code, rec.Header().Get("Cache-Control"))
 	}
 }

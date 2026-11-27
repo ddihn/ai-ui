@@ -28,6 +28,12 @@ const (
 	maxUpstreamMessage = 300
 )
 
+// maxRedactedBody bounds an answer read whole for redaction (a namespace with many nodes).
+const maxRedactedBody = 32 << 20
+
+// sensitiveKeys are removed from AI-Infra node answers: the VM login password some CSPs set.
+var sensitiveKeys = map[string]struct{}{"nodeUserPassword": {}}
+
 // relayedResponseHeaders are the upstream response headers passed on to the console.
 var relayedResponseHeaders = []string{"Content-Type", "X-Request-Id"}
 
@@ -108,11 +114,50 @@ func relay(c echo.Context, targetName string, r route, resp *http.Response) erro
 		return c.JSON(resp.StatusCode, model.SimpleMsg{Message: serverErrorMessage(targetName, resp.StatusCode, raw)})
 	}
 
+	if r.Redact && resp.StatusCode < http.StatusMultipleChoices {
+		return relayRedacted(c, targetName, r, resp)
+	}
+
 	c.Response().WriteHeader(resp.StatusCode)
 	if _, err := io.Copy(c.Response(), resp.Body); err != nil {
 		log.Warn().Err(err).Str("target", targetName).Str("route", r.Method+" "+r.Path).Msg("Response copy interrupted")
 	}
 	return nil
+}
+
+// relayRedacted relays a JSON answer without sensitiveKeys. An answer that is too large or not JSON
+// is refused rather than passed on unchecked.
+func relayRedacted(c echo.Context, targetName string, r route, resp *http.Response) error {
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxRedactedBody+1))
+	if err != nil || len(raw) > maxRedactedBody {
+		log.Error().Err(err).Str("target", targetName).Str("route", r.Method+" "+r.Path).Int("bodyBytes", len(raw)).Msg("Answer could not be read for redaction")
+		return c.JSON(http.StatusBadGateway, model.SimpleMsg{Message: targetName + " answer could not be checked"})
+	}
+	var doc any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		log.Error().Err(err).Str("target", targetName).Str("route", r.Method+" "+r.Path).Msg("Answer is not JSON")
+		return c.JSON(http.StatusBadGateway, model.SimpleMsg{Message: targetName + " answer could not be checked"})
+	}
+	redact(doc)
+	return c.JSON(resp.StatusCode, doc)
+}
+
+// redact deletes sensitiveKeys at any depth of a decoded JSON document.
+func redact(v any) {
+	switch t := v.(type) {
+	case map[string]any:
+		for k, child := range t {
+			if _, bad := sensitiveKeys[k]; bad {
+				delete(t, k)
+				continue
+			}
+			redact(child)
+		}
+	case []any:
+		for _, child := range t {
+			redact(child)
+		}
+	}
 }
 
 // serverErrorMessage keeps the upstream JSON "message" field, or names the status when there is none.
@@ -135,7 +180,7 @@ func fillPath(echoPath string, c echo.Context) string {
 	parts := strings.Split(echoPath, "/")
 	for i, p := range parts {
 		if strings.HasPrefix(p, ":") {
-			parts[i] = url.PathEscape(c.Param(p[1:]))
+			parts[i] = url.PathEscape(param(c, p[1:]))
 		}
 	}
 	return strings.Join(parts, "/")

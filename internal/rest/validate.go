@@ -13,10 +13,20 @@ import (
 // qwen3-embedding-0.6b). It starts with a letter or digit, so "." and ".." never pass.
 var idPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:+-]{0,127}$`)
 
+// param returns a path parameter decoded. The browser escapes some ID characters (the "+" of
+// aws+us-east-1+g6.2xlarge becomes %2B) and Echo hands the parameter over as it came.
+func param(c echo.Context, name string) string {
+	v, err := url.PathUnescape(c.Param(name))
+	if err != nil {
+		return "" // fails idPattern
+	}
+	return v
+}
+
 // checkParams returns a message for the first path parameter that is not a valid ID.
 func checkParams(c echo.Context) string {
 	for _, name := range c.ParamNames() {
-		if !idPattern.MatchString(c.Param(name)) {
+		if !idPattern.MatchString(param(c, name)) {
 			return "Invalid " + name
 		}
 	}

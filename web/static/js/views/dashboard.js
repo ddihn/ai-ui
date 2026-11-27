@@ -1,7 +1,8 @@
 // Dashboard: GPU-VMs of the namespace, what serves on them, recent deployments and platform status.
-import { h, icon, ICONS, badge, cspTag, cspName, money, shortTime, confirmButton, section, errorBox, toast, fill } from '../dom.js';
+import { h, icon, ICONS, badge, cspTag, cspName, money, shortTime, confirmButton, section, errorBox, toast, fill, emptyState, goButton } from '../dom.js';
 import { call, infra, aiapp, enc } from '../api.js';
 import { loadNodes, loadEndpoints, nodeStatusBadge, deploymentBadge } from '../data.js';
+import { showNode } from '../details.js';
 import { createPager } from '../pager.js';
 
 export async function render(root, ctx) {
@@ -46,7 +47,7 @@ function kpis(nodes, byNode) {
 
 function nodeCards(nodes, byNode) {
   if (!nodes.length) {
-    return h('section', { class: 'card empty' }, 'GPU-VM이 없습니다. ', h('a', { href: '#/deploy-vm', text: 'GPU-VM 생성' }));
+    return h('section', { class: 'card' }, emptyState('GPU-VM이 없습니다.', goButton('GPU-VM 생성', '#/deploy-vm', true)));
   }
   const grid = h('section', { class: 'cards', 'aria-label': 'GPU-VM별 AI 서비스 스택' });
   const pager = createPager({ sizes: [3, 6, 9], unit: '대', label: 'GPU-VM', onChange: () => draw() });
@@ -82,8 +83,14 @@ function nodeTable(root, ctx, nodes, byNode) {
   const infras = [...new Set(nodes.map((n) => n.infraId))];
   const header = h('div', { class: 'tbl tbl-h tbl-node', role: 'row' },
     ...['GPU-VM', '스펙 / GPU', '상태', '추론 서비스 · AI 응용', '공인 IP', '$/시간', ''].map((t) => h('span', { role: 'columnheader', text: t })));
-  const delButton = (inf) => (ctx.mode === 'review'
-      ? h('button', { type: 'button', class: 'btn btn-sm btn-danger', disabled: true, title: '검증 모드에서는 삭제할 수 없습니다', text: '인프라 삭제' })
+  // An infra with services on it is deleted only after they are taken down, so AI-App keeps no records of vanished nodes.
+  const servicesOn = (inf) => nodes.filter((n) => n.infraId === inf).reduce((c, n) => {
+    const ep = byNode[n.key];
+    return c + (ep ? ep.inference.length + ep.app.length : 0);
+  }, 0);
+  const disabledDel = (title) => h('button', { type: 'button', class: 'btn btn-sm btn-danger', disabled: true, title, text: '인프라 삭제' });
+  const delButton = (inf) => (ctx.mode === 'review' ? disabledDel('검증 모드에서는 삭제할 수 없습니다')
+    : servicesOn(inf) ? h('span', { class: 'row' }, h('span', { class: 'cap', text: `서비스 ${servicesOn(inf)}개를 먼저 내리세요` }), disabledDel('서비스 운영에서 추론 서비스 · AI 응용을 먼저 내리세요'))
       : confirmButton('인프라 삭제', '정말 삭제 (VM · 서비스 모두)', 'btn-danger', async () => {
         try {
           await infra('DELETE', `/ns/${enc(ctx.ns)}/infra/${enc(inf)}`);
@@ -103,7 +110,9 @@ function nodeTable(root, ctx, nodes, byNode) {
         h('span', { class: 'cap', text: ep.app.map((e) => `${e.name} v${e.version}`).join(', ') || '응용 없음' })),
       h('div', { class: 'mono', text: n.ip || '—' }),
       h('div', { class: 'mono', text: money(n.cost) }),
-      h('div', {}, h('a', { class: 'btn btn-sm', href: '#/service?node=' + encodeURIComponent(n.key), text: '상세' })));
+      h('div', { class: 'row', style: { flexWrap: 'nowrap' } },
+        h('button', { type: 'button', class: 'btn btn-sm', text: '정보', onclick: () => showNode(ctx.ns, n.infraId, n.id) }),
+        h('a', { class: 'btn btn-sm', href: '#/service?node=' + encodeURIComponent(n.key), text: '운영' })));
   };
   // Rows of the current page, with an infra header wherever the infra changes.
   const rows = h('div');

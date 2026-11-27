@@ -48,6 +48,9 @@ export async function loadEndpoints(ns) {
   return byNode;
 }
 
+/** isRunning says whether AI-Infra reports the node as running, which deployments and commands need. */
+export const isRunning = (n) => /^running/i.test((n && n.status) || '');
+
 /** nodeStatusBadge maps an AI-Infra node status to a badge class and label. */
 export function nodeStatusBadge(status) {
   const s = String(status || '').toLowerCase();

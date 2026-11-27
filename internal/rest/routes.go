@@ -38,6 +38,9 @@ type route struct {
 	// creation or deletion is never cut off halfway. Timeout still bounds it.
 	Detached bool
 
+	// Redact removes sensitiveKeys from a successful JSON answer before it reaches the browser.
+	Redact bool
+
 	OnReview   reviewAction
 	ReviewPath string // Echo path used when OnReview is reviewRewrite
 }
@@ -76,14 +79,14 @@ var infraRoutes = []route{
 	{Method: http.MethodGet, Path: "/recommendSpecOptions"},
 	{Method: http.MethodPost, Path: "/recommendAlternativeNodeConfig"},
 	{Method: http.MethodPost, Path: "/specImagePairReview"},
-	{Method: http.MethodGet, Path: "/provisioning/risk/:specId"},
+	{Method: http.MethodGet, Path: "/provisioning/risk/:specId", Query: anyValue("cspImageName")},
 	{Method: http.MethodPost, Path: "/ns/:nsId/infraDynamicReview"},
 	{Method: http.MethodPost, Path: "/ns/:nsId/resources/searchImage"},
 
 	// GPU-VM infra
-	{Method: http.MethodGet, Path: "/ns/:nsId/infra", Query: infraQuery},
-	{Method: http.MethodGet, Path: "/ns/:nsId/infra/:infraId", Query: infraQuery},
-	{Method: http.MethodGet, Path: "/ns/:nsId/infra/:infraId/node/:nodeId"},
+	{Method: http.MethodGet, Path: "/ns/:nsId/infra", Query: infraQuery, Redact: true},
+	{Method: http.MethodGet, Path: "/ns/:nsId/infra/:infraId", Query: infraQuery, Redact: true},
+	{Method: http.MethodGet, Path: "/ns/:nsId/infra/:infraId/node/:nodeId", Redact: true},
 	{Method: http.MethodPost, Path: "/ns/:nsId/infraDynamic", Timeout: infraCreateTimeout, Detached: true, OnReview: reviewRewrite, ReviewPath: "/ns/:nsId/infraDynamicReview"},
 	{Method: http.MethodDelete, Path: "/ns/:nsId/infra/:infraId", Timeout: infraCreateTimeout, Detached: true, OnReview: reviewDeny},
 	{Method: http.MethodPost, Path: "/ns/:nsId/cmd/infra/:infraId", Query: anyValue("nodeId"), OnReview: reviewDeny},

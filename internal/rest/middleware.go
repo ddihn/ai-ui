@@ -108,3 +108,16 @@ func secureHeaders() echo.MiddlewareFunc {
 		ReferrerPolicy:        "no-referrer",
 	})
 }
+
+// noCache makes browsers revalidate the console files on every load. The embedded files carry no
+// modification time, so without it a browser can keep showing the previous console after an update.
+func noCache() echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			if !strings.HasPrefix(c.Request().URL.Path, "/aiweb/") {
+				c.Response().Header().Set("Cache-Control", "no-cache")
+			}
+			return next(c)
+		}
+	}
+}
