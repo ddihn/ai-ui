@@ -100,8 +100,13 @@ func (c *Config) validate() error {
 		return fmt.Errorf("AIWEB_LISTEN %q is reachable from other hosts: set AIWEB_USERNAME and AIWEB_PASSWORD", c.Listen)
 	}
 	for name, raw := range map[string]string{"AIWEB_INFRA_URL": c.InfraURL, "AIWEB_AIAPP_URL": c.AIAppURL} {
-		if u, err := url.Parse(raw); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return fmt.Errorf("%s must be an http(s) URL, got %q", name, raw)
+		u, err := url.Parse(raw)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return fmt.Errorf("%s must be an http(s) URL", name)
+		}
+		// Credentials belong in the *_USERNAME/_PASSWORD/_TOKEN settings, where they are never logged.
+		if u.User != nil {
+			return fmt.Errorf("%s must not contain credentials; use the matching account settings", name)
 		}
 	}
 	return nil

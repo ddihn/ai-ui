@@ -1,0 +1,85 @@
+basePath: /
+definitions:
+  model.DependencyStatus:
+    properties:
+      latencyMs:
+        example: 12
+        type: integer
+      message:
+        example: Ready
+        type: string
+      name:
+        example: AI-Infra
+        type: string
+      reachable:
+        example: true
+        type: boolean
+      url:
+        example: http://localhost:1323/tumblebug
+        type: string
+    type: object
+  model.SimpleMsg:
+    properties:
+      message:
+        example: AI-Infra unreachable
+        type: string
+    type: object
+  model.StatusResp:
+    properties:
+      dependencies:
+        items:
+          $ref: '#/definitions/model.DependencyStatus'
+        type: array
+      infraCreateMode:
+        enum:
+        - review
+        - create
+        example: review
+        type: string
+    type: object
+info:
+  contact: {}
+  description: |-
+    Web console of AI-MCMP. Console calls under /aiweb/api/infra and /aiweb/api/aiapp
+    are forwarded to the AI-Infra and AI-App REST APIs (see their Swagger for the contracts).
+  license:
+    name: Apache 2.0
+    url: http://www.apache.org/licenses/LICENSE-2.0.html
+  title: AI-MCMP AI-Web API
+  version: 0.1.0
+paths:
+  /aiweb/api/status:
+    get:
+      description: Calls the readiness endpoint of AI-Infra and AI-App and reports
+        the GPU-VM creation mode.
+      operationId: GetStatus
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/model.StatusResp'
+      summary: Check AI-Infra and AI-App connectivity
+      tags:
+      - '[System] Readiness'
+  /aiweb/readyz:
+    get:
+      description: Returns 200 once AI-Web has finished initialization, 503 before
+        that.
+      operationId: GetReadyz
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/model.SimpleMsg'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/model.SimpleMsg'
+      summary: Check AI-Web readiness
+      tags:
+      - '[System] Readiness'
+swagger: "2.0"

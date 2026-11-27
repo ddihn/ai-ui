@@ -29,6 +29,7 @@ func TestValidate(t *testing.T) {
 		{"unknown create mode", func(c *Config) { c.InfraCreateMode = "apply" }, true},
 		{"non-http upstream", func(c *Config) { c.AIAppURL = "file:///etc/passwd" }, true},
 		{"no allowed hosts", func(c *Config) { c.AllowedHosts = nil }, true},
+		{"credentials in upstream URL", func(c *Config) { c.InfraURL = "http://u:p@localhost:1323/tumblebug" }, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

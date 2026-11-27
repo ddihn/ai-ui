@@ -1,4 +1,12 @@
 // Command ai-web runs the AI-MCMP web console (AI-Web).
+//
+// @title AI-MCMP AI-Web API
+// @version 0.1.0
+// @description Web console of AI-MCMP. Console calls under /aiweb/api/infra and /aiweb/api/aiapp
+// @description are forwarded to the AI-Infra and AI-App REST APIs (see their Swagger for the contracts).
+// @license.name Apache 2.0
+// @license.url http://www.apache.org/licenses/LICENSE-2.0.html
+// @BasePath /
 package main
 
 import (
@@ -22,12 +30,11 @@ func main() {
 	if err != nil {
 		log.Fatal().Err(err).Msg("Invalid configuration")
 	}
-	if lvl, err := zerolog.ParseLevel(cfg.LogLevel); err == nil {
-		zerolog.SetGlobalLevel(lvl)
-	} else {
-		log.Warn().Str("logLevel", cfg.LogLevel).Msg("Unknown log level, using info")
-		zerolog.SetGlobalLevel(zerolog.InfoLevel)
+	lvl, err := zerolog.ParseLevel(cfg.LogLevel)
+	if err != nil {
+		log.Fatal().Err(err).Str("logLevel", cfg.LogLevel).Msg("Invalid AIWEB_LOG_LEVEL")
 	}
+	zerolog.SetGlobalLevel(lvl)
 
 	for name, u := range map[string]string{"AI-Infra": cfg.InfraURL, "AI-App": cfg.AIAppURL} {
 		if config.IsPlainHTTPRemote(u) {

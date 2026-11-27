@@ -1,0 +1,119 @@
+{
+    "swagger": "2.0",
+    "info": {
+        "description": "Web console of AI-MCMP. Console calls under /aiweb/api/infra and /aiweb/api/aiapp\nare forwarded to the AI-Infra and AI-App REST APIs (see their Swagger for the contracts).",
+        "title": "AI-MCMP AI-Web API",
+        "contact": {},
+        "license": {
+            "name": "Apache 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.html"
+        },
+        "version": "0.1.0"
+    },
+    "basePath": "/",
+    "paths": {
+        "/aiweb/api/status": {
+            "get": {
+                "description": "Calls the readiness endpoint of AI-Infra and AI-App and reports the GPU-VM creation mode.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "[System] Readiness"
+                ],
+                "summary": "Check AI-Infra and AI-App connectivity",
+                "operationId": "GetStatus",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/model.StatusResp"
+                        }
+                    }
+                }
+            }
+        },
+        "/aiweb/readyz": {
+            "get": {
+                "description": "Returns 200 once AI-Web has finished initialization, 503 before that.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "[System] Readiness"
+                ],
+                "summary": "Check AI-Web readiness",
+                "operationId": "GetReadyz",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/model.SimpleMsg"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/model.SimpleMsg"
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "definitions": {
+        "model.DependencyStatus": {
+            "type": "object",
+            "properties": {
+                "latencyMs": {
+                    "type": "integer",
+                    "example": 12
+                },
+                "message": {
+                    "type": "string",
+                    "example": "Ready"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "AI-Infra"
+                },
+                "reachable": {
+                    "type": "boolean",
+                    "example": true
+                },
+                "url": {
+                    "type": "string",
+                    "example": "http://localhost:1323/tumblebug"
+                }
+            }
+        },
+        "model.SimpleMsg": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string",
+                    "example": "AI-Infra unreachable"
+                }
+            }
+        },
+        "model.StatusResp": {
+            "type": "object",
+            "properties": {
+                "dependencies": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.DependencyStatus"
+                    }
+                },
+                "infraCreateMode": {
+                    "type": "string",
+                    "enum": [
+                        "review",
+                        "create"
+                    ],
+                    "example": "review"
+                }
+            }
+        }
+    }
+}
