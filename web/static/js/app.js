@@ -71,7 +71,7 @@ function nsPicker() {
   });
   document.addEventListener('click', (e) => { if (!wrap.contains(e.target)) close(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
-  menu.append(h('div', { class: 'dd-h' }, h('span', { text: '네임스페이스' }), h('span', { class: 'mono', text: 'GET /ns' })),
+  menu.append(h('div', { class: 'dd-h' }, h('span', { text: '네임스페이스' })),
     ...ctx.nsList.map((ns) => h('button', {
       type: 'button', role: 'option', class: 'dd-o' + (ns.id === ctx.ns ? ' dd-o-on' : ''), 'aria-selected': String(ns.id === ctx.ns),
       onclick: () => { close(); setNs(ns.id); },
@@ -92,7 +92,7 @@ function topbar(crumb) {
   return h('div', { class: 'topbar' },
     h('div', { class: 'crumb' }, 'AI-MCMP', ...crumb.map((c, i) => [' / ', i === crumb.length - 1 ? h('b', { text: c }) : c])),
     h('div', { class: 'topbar-r' },
-      ctx.mode === 'review' ? h('span', { class: 'mode-review', title: 'AIWEB_INFRA_CREATE_MODE=review: GPU-VM 생성은 검증만 하고 만들지 않습니다' }, 'GPU-VM 생성: 검증 모드') : null,
+      ctx.mode === 'review' ? h('span', { class: 'mode-review', title: 'GPU-VM 생성은 검증만 하고 만들지 않습니다' }, 'GPU-VM 생성: 검증 모드') : null,
       nsPicker()));
 }
 

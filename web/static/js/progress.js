@@ -48,9 +48,9 @@ function draw(box, p) {
     const state = finished || (idx >= 0 && i < idx) ? 'done' : (i === idx && !p.done ? 'busy' : 'wait');
     const ic = state === 'done' ? h('span', { class: 'ic ic-done' }, icon(ICONS.check, 12))
       : h('span', { class: 'ic ' + (state === 'busy' ? 'ic-busy' : 'ic-wait') });
-    const detail = state === 'busy' && node.step && node.step.currentTask ? node.step.currentTask : (k === 'run' ? 'compose-up / copy-and-run' : k);
+    const detail = state === 'busy' && node.step && node.step.currentTask ? node.step.currentTask : '';
     return h('div', { class: 'stg' }, h('span', { 'aria-hidden': 'true' }, ic),
-      h('div', { class: 'cell' }, h('span', { text: `${i + 1}. ${title}` }), h('span', { class: 'cap mono', text: detail })),
+      h('div', { class: 'cell' }, h('span', { text: `${i + 1}. ${title}` }), detail ? h('span', { class: 'cap', text: detail }) : null),
       badge(state === 'done' ? 'b-running' : state === 'busy' ? 'b-deploying' : 'b-pending', state === 'done' ? '완료' : state === 'busy' ? '진행 중' : '대기'));
   });
 

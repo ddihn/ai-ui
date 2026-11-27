@@ -1,9 +1,10 @@
 // AI application deployment: target node → uploaded app → inference connection → POST /deployments.
-import { h, api, section, errorBox, toast, mask, fill, add } from '../dom.js';
+import { h, section, errorBox, toast, mask, fill, add } from '../dom.js';
 import { aiapp } from '../api.js';
 import { loadNodes, loadEndpoints } from '../data.js';
-import { stepBar, targetPicker, targetOf } from '../target.js';
+import { stepBar, targetPicker, targetOf, actionBar } from '../target.js';
 import { follow } from '../progress.js';
+import { createPager } from '../pager.js';
 
 // Environment variables the example applications read for their model connection.
 const APP_ENV = {
@@ -24,7 +25,8 @@ export async function render(root, ctx) {
   const infBox = h('div', { class: 'cell', style: { gap: '8px' } });
   const envBox = h('div', { class: 'cell', style: { gap: '8px' } });
   const summaryBox = h('dl', { style: { margin: 0 } });
-  const deployBtn = h('button', { type: 'button', class: 'btn btn-primary btn-block', text: 'AI 응용 배포' });
+  const deployBtn = h('button', { type: 'button', class: 'btn btn-primary', text: 'AI 응용 배포' });
+  const bar = actionBar('배포 실행', deployBtn);
   const progressBox = h('div', {}, h('p', { class: 'note', text: '배포 전' }));
 
   const sameNode = () => st.inf && st.node && st.inf.infraId === st.node.infraId && st.inf.nodeId === st.node.id;
@@ -34,25 +36,29 @@ export async function render(root, ctx) {
     st.inf = inferences.find((e) => st.node && e.infraId === st.node.infraId && e.nodeId === st.node.id) || inferences[0] || null;
   }
 
-  const drawTargets = () => fill(targetBox, targetPicker(nodes, byNode, st.node, (n) => { st.node = n; pickDefaultInference(); redraw(); }));
+  const targetPager = createPager({ sizes: [6, 9, 12], unit: '대', label: 'GPU-VM', onChange: () => drawTargets() });
+  const appPager = createPager({ sizes: [6, 9, 12], label: 'AI 응용', onChange: () => drawApps() });
+  const infPager = createPager({ sizes: [5, 10, 15], label: '추론 서비스', onChange: () => drawInferences() });
+  const drawTargets = () => fill(targetBox, targetPicker(nodes, byNode, st.node, (n) => { st.node = n; pickDefaultInference(); redraw(); }, targetPager));
   function drawApps() {
-    fill(appBox, apps.length ? h('div', { class: 'grid3' }, ...apps.map((a) => {
+    fill(appBox, apps.length ? h('div', { class: 'grid3' }, ...appPager.slice(apps).map((a) => {
       const on = st.app && st.app.name === a.name;
       return h('button', { type: 'button', class: 'opt' + (on ? ' opt-on' : ''), 'aria-pressed': String(!!on), onclick: () => { st.app = a; redraw(); } },
         h('span', { class: 'row' }, h('b', { text: a.name }), h('span', { class: 'cap mono', text: 'v' + a.latest.version })),
         h('span', { class: 'cap mono', text: '포트 ' + ((a.latest.ports || []).join(', ') || '없음') }));
-    })) : h('p', { class: 'note' }, '올라온 AI 응용이 없습니다. 응용은 카탈로그에서 올립니다(다음 단계에서 연결).'));
+    })) : h('p', { class: 'note', text: '올라온 AI 응용이 없습니다.' }), appPager.el);
   }
   function drawInferences() {
     fill(infBox,
-      inferences.length ? h('div', { class: 'cell', role: 'radiogroup', 'aria-label': '연결할 추론 서비스', style: { gap: '8px' } }, ...inferences.map((e) => {
+      inferences.length ? h('div', { class: 'cell', role: 'radiogroup', 'aria-label': '연결할 추론 서비스', style: { gap: '8px' } }, ...infPager.slice(inferences).map((e) => {
         const on = st.inf && st.inf.deploymentId === e.deploymentId;
         const here = st.node && e.infraId === st.node.infraId && e.nodeId === st.node.id;
         return h('button', { type: 'button', role: 'radio', class: 'opt' + (on ? ' opt-on' : ''), 'aria-checked': String(!!on), style: { flexDirection: 'row', justifyContent: 'space-between', width: '100%' },
           onclick: () => { st.inf = e; redraw(); } },
         h('span', { class: 'cell' }, h('b', { text: `${e.runtimeId} · ${e.modelId}` }), h('span', { class: 'cap mono', text: e.url || '' })),
         h('span', { class: 'cap', text: e.nodeId + (here ? ' (같은 노드)' : '') }));
-      })) : h('p', { class: 'note', text: '사용 가능한 추론 서비스가 없습니다. 응용만 배포하거나 추론 서비스를 먼저 배포하세요.' }),
+      })) : h('p', { class: 'note', text: '사용 가능한 추론 서비스가 없습니다.' }),
+      infPager.el,
       h('label', { class: 'tgl' }, h('input', { type: 'checkbox', checked: st.bind, onchange: (ev) => { st.bind = ev.target.checked; redraw(); } }),
         '고른 추론 서비스의 주소 · API 키를 응용 환경 변수로 자동 연결'));
   }
@@ -77,9 +83,7 @@ export async function render(root, ctx) {
       h('input', { class: 'inp mono', placeholder: '값', value: row.v, 'aria-label': '변수 값', oninput: (ev) => { row.v = ev.target.value; drawSummary(); } }),
       h('button', { type: 'button', class: 'btn btn-sm', text: '삭제', onclick: () => { st.env.splice(i, 1); drawEnv(); drawSummary(); } })));
     fill(envBox,
-      sameNode() && st.bind && p.baseUrlEnv ? h('div', { class: 'info' }, '같은 노드의 추론 서비스라 AI-App이 주소와 키를 직접 연결합니다 ', api('inferenceBinding')) : null,
       ...rows, ...userRows,
-      !p.baseUrlEnv && st.app ? h('p', { class: 'note', text: `${st.app.name}은(는) 응용 화면에서 모델 주소를 등록합니다. 필요한 변수만 직접 넣으세요.` }) : null,
       h('button', { type: 'button', class: 'btn btn-sm', style: { alignSelf: 'flex-start' }, text: '+ 환경 변수', onclick: () => { st.env.push({ k: '', v: '' }); drawEnv(); } }));
   }
 
@@ -102,6 +106,8 @@ export async function render(root, ctx) {
       kv('추론 연결', st.inf && st.bind ? `${st.inf.runtimeId} · ${st.inf.modelId} (${st.inf.nodeId})` : '연결 안 함'),
       err ? h('div', { class: 'err', text: err }) : null);
     deployBtn.disabled = !(st.node && st.app) || !!err || !!stopFollow;
+    bar.setText(st.app ? `${st.app.name} v${st.app.latest.version}` : 'AI 응용을 고르세요',
+      [st.node ? st.node.id : '대상 GPU-VM 없음', st.inf && st.bind ? `추론 연결 ${st.inf.runtimeId} · ${st.inf.modelId}` : '추론 연결 안 함'].join(' · '));
   }
 
   function redraw() { drawTargets(); drawApps(); drawInferences(); drawEnv(); drawSummary(); }
@@ -131,17 +137,18 @@ export async function render(root, ctx) {
   });
 
   fill(root,
-    stepBar('deploy-app'),
-    h('div', { class: 'head' }, h('div', {}, h('h1', { text: 'AI 응용 배포' }), h('p', { text: '등록된 AI 응용을 GPU-VM에 올리고, 연결할 추론 서비스 주소를 넘깁니다.' }))),
+    stepBar('deploy-app', ctx.ns),
+    h('div', { class: 'head' }, h('div', {}, h('h1', { text: 'AI 응용 배포' }))),
     h('div', { class: 'cols' },
       h('div', { class: 'col-main' },
-        section('대상 GPU-VM', 'AI-Infra · GET /ns/{nsId}/infra', targetBox),
-        section('AI 응용', 'AI-App · GET /aiapp/apps', appBox),
-        section('추론 서비스 연결', 'AI-App · GET /aiapp/endpoints', infBox),
-        section('응용 환경 변수 (env)', null, envBox)),
+        section('대상 GPU-VM', targetBox),
+        section('AI 응용', appBox),
+        section('추론 서비스 연결', infBox),
+        section('응용 환경 변수 (env)', envBox)),
       h('aside', { class: 'col-side' },
-        section('배포 요약', null, summaryBox, deployBtn, api('POST /aiapp/deployments · type: app')),
-        section('배포 진행', 'GET /aiapp/deployments/{id}/progress', progressBox))));
+        section('배포 요약', summaryBox),
+        section('배포 진행', progressBox))),
+    bar.el);
 
   pickDefaultInference();
   redraw();

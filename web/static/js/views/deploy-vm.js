@@ -1,9 +1,10 @@
 // GPU-VM creation through AI-Infra: connection → recommended GPU spec → GPU image → review → create.
 // In review mode AI-Web sends the creation body to infraDynamicReview, so nothing is created.
-import { h, api, section, errorBox, toast, cspName, money, fill, add } from '../dom.js';
+import { h, section, errorBox, toast, cspName, money, fill, add } from '../dom.js';
 import { infra, enc } from '../api.js';
-import { stepBar } from '../target.js';
+import { stepBar, actionBar } from '../target.js';
 import { watchCreation, saved } from '../infra-progress.js';
+import { createPager } from '../pager.js';
 
 // AI-Infra keeps specs and images in the "system" namespace.
 const CATALOG_NS = 'system';
@@ -22,8 +23,9 @@ export async function render(root, ctx) {
   const imageBox = h('div');
   const checkBox = h('div');
   const summaryBox = h('dl', { style: { margin: 0 } });
-  const reviewBtn = h('button', { type: 'button', class: 'btn btn-block', text: '생성 전 검증' });
-  const createBtn = h('button', { type: 'button', class: 'btn btn-primary btn-block', text: ctx.mode === 'review' ? 'GPU-VM 생성 (검증 모드)' : 'GPU-VM 생성' });
+  const reviewBtn = h('button', { type: 'button', class: 'btn', text: '생성 전 검증' });
+  const createBtn = h('button', { type: 'button', class: 'btn btn-primary', text: ctx.mode === 'review' ? 'GPU-VM 생성 (검증 모드)' : 'GPU-VM 생성' });
+  const bar = actionBar('생성 실행', reviewBtn, createBtn);
   const progressBox = h('div', {}, h('p', { class: 'note', text: '생성 전' }));
 
   const nameError = () => (NAME.test(st.name) ? '' : '인프라 이름은 소문자 · 숫자 · - 로 2~50자이며 -로 시작하거나 끝날 수 없습니다');
@@ -35,7 +37,7 @@ export async function render(root, ctx) {
       return h('button', { type: 'button', class: 'opt' + (on ? ' opt-on' : ''), 'aria-pressed': String(!!on), onclick: () => { st.conn = c; drawConns(); loadSpecs(); } },
         h('span', { class: 'csp csp-' + cspName(c.providerName) }, h('span', { class: 'dot' }), cspName(c.providerName)),
         h('span', { class: 'cap mono', text: `${region(c)} · ${c.configName}` }));
-    })) : h('div', { class: 'msg m-warn', text: 'AI-Infra에 등록된 CSP 연결 정보가 없습니다. 자격 증명을 등록해야 GPU 스펙을 추천받을 수 있습니다.' }));
+    })) : h('div', { class: 'msg m-warn', text: '등록된 CSP 연결 정보가 없습니다.' }));
   }
 
   function drawSorts() {
@@ -43,10 +45,13 @@ export async function render(root, ctx) {
       onclick: () => { st.sort = v; drawSorts(); loadSpecs(); } })));
   }
 
+  const specPager = createPager({ sizes: [6, 9, 12], label: 'GPU 스펙', onChange: () => drawSpecs() });
+
   async function loadSpecs() {
-    st.spec = null; st.images = []; st.image = ''; st.review = null;
+    st.spec = null; st.images = []; st.image = ''; st.review = null; st.specs = [];
+    specPager.reset();
     drawImages(); drawChecks(); drawSummary();
-    if (!st.conn) { fill(specBox, ); return; }
+    if (!st.conn) { fill(specBox); return; }
     fill(specBox, h('p', { class: 'note', text: 'GPU 스펙을 추천받는 중…' }));
     try {
       const { data: specs } = await infra('POST', '/recommendSpec', { body: {
@@ -56,26 +61,24 @@ export async function render(root, ctx) {
           { metric: 'regionName', condition: [{ operand: region(st.conn) }] },
         ] },
         priority: { policy: [{ metric: st.sort }] },
-        limit: 12,
+        limit: 100,
       } });
       st.specs = Array.isArray(specs) ? specs : [];
-      fill(specBox, st.specs.length ? h('div', { class: 'grid3' }, ...st.specs.map((s) => {
-        const on = st.spec && st.spec.id === s.id;
-        return h('button', { type: 'button', class: 'opt' + (on ? ' opt-on' : ''), 'aria-pressed': String(!!on), style: { gap: '6px' }, onclick: () => { st.spec = s; loadSpecs.pick(); } },
-          h('span', { class: 'mono', style: { fontSize: '12.5px', fontWeight: 500 }, text: s.cspSpecName }),
-          h('span', { class: 'row' }, h('span', { style: { fontSize: '22px', fontWeight: 700 }, text: `${s.acceleratorMemoryGB || '?'}GB` }), h('span', { class: 'cap', text: 'VRAM' })),
-          h('span', { text: `${s.acceleratorModel || 'GPU'} ×${s.acceleratorCount || 1}` }),
-          h('span', { class: 'cap', text: `${s.vCPU || '?'} vCPU · ${s.memoryGiB || '?'} GiB · ${money(s.costPerHour)}/시간` }));
-      })) : h('p', { class: 'note', text: '이 연결에서 추천할 GPU 스펙이 없습니다.' }));
+      drawSpecs();
     } catch (err) { fill(specBox, errorBox(err)); }
   }
-  loadSpecs.pick = () => { st.review = null; redrawSpecs(); loadImages(); };
-  function redrawSpecs() {
-    specBox.querySelectorAll('.opt').forEach((b, i) => {
-      const on = st.spec && st.specs[i] && st.specs[i].id === st.spec.id;
-      b.classList.toggle('opt-on', !!on);
-      b.setAttribute('aria-pressed', String(!!on));
-    });
+
+  function drawSpecs() {
+    if (!st.specs.length) { fill(specBox, h('p', { class: 'note', text: '이 연결에서 추천할 GPU 스펙이 없습니다.' })); return; }
+    fill(specBox, h('div', { class: 'grid3' }, ...specPager.slice(st.specs).map((s) => {
+      const on = st.spec && st.spec.id === s.id;
+      return h('button', { type: 'button', class: 'opt' + (on ? ' opt-on' : ''), 'aria-pressed': String(!!on), style: { gap: '6px' },
+        onclick: () => { st.spec = s; st.review = null; drawSpecs(); loadImages(); } },
+      h('span', { class: 'mono', style: { fontSize: '12.5px', fontWeight: 500 }, text: s.cspSpecName }),
+      h('span', { class: 'row' }, h('span', { style: { fontSize: '22px', fontWeight: 700 }, text: `${s.acceleratorMemoryGB || '?'}GB` }), h('span', { class: 'cap', text: 'VRAM' })),
+      h('span', { text: `${s.acceleratorModel || 'GPU'} ×${s.acceleratorCount || 1}` }),
+      h('span', { class: 'cap', text: `${s.vCPU || '?'} vCPU · ${s.memoryGiB || '?'} GiB · ${money(s.costPerHour)}/시간` }));
+    })), specPager.el);
   }
 
   async function loadImages() {
@@ -90,7 +93,7 @@ export async function render(root, ctx) {
   }
 
   function drawImages() {
-    if (!st.spec) { fill(imageBox, h('p', { class: 'note', text: '스펙을 고르면 맞는 이미지를 찾습니다.' })); return; }
+    if (!st.spec) { fill(imageBox, h('p', { class: 'note', text: 'GPU 스펙을 먼저 고르세요.' })); return; }
     fill(imageBox, st.images.length
       ? h('select', { class: 'inp inp-sel mono', 'aria-label': 'OS 이미지', onchange: (e) => { st.image = e.target.value; st.review = null; drawChecks(); drawSummary(); } },
         ...st.images.map((i) => h('option', { value: i.id, selected: i.id === st.image ? true : null, text: `${i.isBasicGpuImage ? '[GPU 드라이버 포함] ' : ''}${i.osDistribution || i.cspImageName || i.id}` })))
@@ -118,7 +121,7 @@ export async function render(root, ctx) {
     }
     fill(checkBox, rows.length ? h('div', {}, ...rows.map(([k, t, src]) => h('div', { class: 'chk' },
       h('span', { class: 'ck ' + (k === 'ok' ? 'ck-ok' : 'ck-warn'), 'aria-hidden': 'true', text: k === 'ok' ? '✓' : '!' }), h('span', { text: t }), h('span', { class: 'cap mono', text: src }))))
-      : h('p', { class: 'note', text: '「생성 전 검증」을 누르면 생성 가능 여부와 예상 비용을 확인합니다. 아무것도 만들지 않습니다.' }));
+      : h('p', { class: 'note', text: '검증 전' }));
   }
 
   function drawSummary() {
@@ -128,6 +131,8 @@ export async function render(root, ctx) {
       kv('이미지', st.image), kv('루트 디스크', st.disk + ' GB'), kv('예상 비용', st.spec && `${money(st.spec.costPerHour)} / 시간`));
     reviewBtn.disabled = !ready() || st.busy;
     createBtn.disabled = !ready() || st.busy;
+    bar.setText(st.spec ? `${st.name} · ${st.spec.cspSpecName}` : (st.conn ? 'GPU 스펙을 고르세요' : 'CSP 연결 정보가 없습니다'),
+      st.spec ? `${st.spec.acceleratorModel} ×${st.spec.acceleratorCount} · ${st.spec.acceleratorMemoryGB}GB · ${money(st.spec.costPerHour)}/시간 · 네임스페이스 ${ctx.ns}` : `네임스페이스 ${ctx.ns}`);
   }
 
   reviewBtn.addEventListener('click', async () => {
@@ -162,7 +167,7 @@ export async function render(root, ctx) {
       if (headers.get('X-AIWeb-Infra-Create-Mode') === 'review') {
         st.review = r;
         drawChecks();
-        fill(progressBox, h('div', { class: 'msg m-warn', text: '검증 모드라 생성하지 않고 검증 결과만 받았습니다 (AIWEB_INFRA_CREATE_MODE=review).' }));
+        fill(progressBox, h('div', { class: 'msg m-warn', text: '검증 모드라 생성하지 않고 검증 결과만 받았습니다.' }));
         st.busy = false; drawSummary();
       } else {
         toast('GPU-VM 생성 요청이 끝났습니다');
@@ -175,22 +180,23 @@ export async function render(root, ctx) {
   });
 
   fill(root,
-    stepBar('deploy-vm'),
-    h('div', { class: 'head' }, h('div', {}, h('h1', { text: 'GPU-VM 생성' }), h('p', { text: 'AI-Infra로 GPU-VM 인프라를 만듭니다. 만든 노드에 다음 단계에서 추론 서비스와 AI 응용을 올립니다.' }))),
+    stepBar('deploy-vm', ctx.ns),
+    h('div', { class: 'head' }, h('div', {}, h('h1', { text: 'GPU-VM 생성' }))),
     h('div', { class: 'cols' },
       h('div', { class: 'col-main' },
-        section('인프라 이름 · 위치', 'AI-Infra · GET /connConfig',
+        section('인프라 이름 · 위치',
           h('div', { class: 'fields' },
-            h('div', { class: 'field' }, h('span', { class: 'lbl', text: '네임스페이스 (nsId)' }), h('div', { class: 'inp mono', style: { display: 'flex', alignItems: 'center' }, text: ctx.ns }), h('span', { class: 'cap', text: '상단 선택을 따릅니다.' })),
-            h('div', { class: 'field' }, h('label', { class: 'lbl', for: 'vm-name', text: '인프라 이름 (infraId)' }), nameInput, h('span', { class: 'cap', text: '생성 요청의 name이 그대로 infraId가 됩니다.' }))),
+            h('div', { class: 'field' }, h('span', { class: 'lbl', text: '네임스페이스 (nsId)' }), h('div', { class: 'inp mono', style: { display: 'flex', alignItems: 'center' }, text: ctx.ns })),
+            h('div', { class: 'field' }, h('label', { class: 'lbl', for: 'vm-name', text: '인프라 이름 (infraId)' }), nameInput)),
           h('span', { class: 'lbl', text: 'CSP · 리전 (등록된 연결 정보)' }), connBox),
-        section('GPU 스펙', 'AI-Infra · POST /recommendSpec', sortBox, specBox),
-        section('OS 이미지', 'AI-Infra · POST /ns/system/resources/searchImage', imageBox,
+        section('GPU 스펙', sortBox, specBox),
+        section('OS 이미지', imageBox,
           h('div', { class: 'info', text: '루트 디스크 128GB · VNet · 보안그룹 · SSH Key 자동 생성' })),
-        section('생성 전 검증', 'AI-Infra · POST /ns/{nsId}/infraDynamicReview', checkBox)),
+        section('생성 전 검증', checkBox)),
       h('aside', { class: 'col-side' },
-        section('생성 요약', null, summaryBox, reviewBtn, createBtn, api('POST /ns/{nsId}/infraDynamic')),
-        section('생성 진행', 'GET /request/{reqId} · GET /ns/{nsId}/infra/{infraId}?option=status', progressBox))));
+        section('생성 요약', summaryBox),
+        section('생성 진행', progressBox))),
+    bar.el);
 
   drawConns(); drawSorts(); drawImages(); drawChecks(); drawSummary(); loadSpecs();
   const running = saved(ctx.ns);

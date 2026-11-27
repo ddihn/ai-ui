@@ -64,7 +64,6 @@ export const ICONS = {
 };
 
 export const badge = (cls, text) => h('span', { class: 'badge ' + cls, text });
-export const api = (text) => h('span', { class: 'api', text });
 export const cspTag = (csp, extra) => h('span', { class: 'csp csp-' + cspName(csp) }, h('span', { class: 'dot' }), cspName(csp), extra ? ' · ' + extra : '');
 
 /** cspName turns a provider name ("aws") into its label ("AWS"). */
@@ -115,11 +114,23 @@ export function confirmButton(label, armedLabel, cls, action) {
 }
 
 /** section builds a titled card. */
-export function section(title, apiLabel, ...body) {
-  return h('section', { class: 'card panel' },
-    h('div', { class: 'row-between' }, h('h2', { class: 'h2', text: title }), apiLabel ? api(apiLabel) : null),
-    ...body);
+export function section(title, ...body) {
+  return h('section', { class: 'card panel' }, h('h2', { class: 'h2', text: title }), ...body);
 }
 
 /** errorBox shows an API failure in place of content. */
 export const errorBox = (err) => h('div', { class: 'err', text: err && err.message ? err.message : String(err) });
+
+/** openDialog shows a modal card; it closes on the close button, Esc or a click outside. */
+export function openDialog(title, ...body) {
+  const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey); };
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  const closeBtn = h('button', { type: 'button', class: 'btn btn-sm', text: '닫기', onclick: close });
+  const overlay = h('div', { class: 'dialog-overlay', onclick: (e) => { if (e.target === overlay) close(); } },
+    h('div', { class: 'card dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+      h('div', { class: 'row-between' }, h('h2', { class: 'h2', text: title }), closeBtn), ...body));
+  document.addEventListener('keydown', onKey);
+  document.body.append(overlay);
+  closeBtn.focus();
+  return { overlay, close };
+}
