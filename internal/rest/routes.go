@@ -1,0 +1,104 @@
+package rest
+
+import "net/http"
+
+// reviewAction is what an AI-Infra route does while AIWEB_INFRA_CREATE_MODE=review.
+type reviewAction int
+
+const (
+	reviewPass    reviewAction = iota // forwarded as it is (reads and pre-checks)
+	reviewRewrite                     // forwarded to ReviewPath instead (same body, nothing created)
+	reviewDeny                        // refused
+)
+
+const (
+	smallBody  = "1M"
+	uploadBody = "256M" // AI-App application upload limit
+)
+
+// route is one upstream path the browser may call through AI-Web.
+// Only listed routes are forwarded, and only with the listed query keys.
+type route struct {
+	Method string
+	Path   string   // Echo path under the upstream prefix, e.g. "/ns/:nsId/infra"
+	Query  []string // allowed query keys
+	Body   string   // body size limit; empty means smallBody
+
+	OnReview   reviewAction
+	ReviewPath string // Echo path used when OnReview is reviewRewrite
+}
+
+var (
+	pageQuery     = []string{"limit", "offset"}
+	modelQuery    = []string{"task", "modality", "format", "runtimeId", "source", "origin", "verified", "deployable", "limit", "offset"}
+	deployQuery   = []string{"type", "nsId", "status", "limit", "offset"}
+	endpointQuery = []string{"nsId", "infraId", "nodeId", "type", "available", "limit", "offset"}
+)
+
+// infraRoutes are the AI-Infra (CB-Tumblebug) APIs used by AI-Web, under /aiweb/api/infra.
+var infraRoutes = []route{
+	{Method: http.MethodGet, Path: "/readyz"},
+	{Method: http.MethodGet, Path: "/ns"},
+	{Method: http.MethodGet, Path: "/ns/:nsId"},
+	{Method: http.MethodGet, Path: "/connConfig"},
+	{Method: http.MethodGet, Path: "/connConfig/:connConfigName"},
+	{Method: http.MethodGet, Path: "/provider"},
+	{Method: http.MethodGet, Path: "/provider/:providerName/region"},
+	{Method: http.MethodGet, Path: "/request/:reqId"},
+
+	// spec recommendation and pre-checks: none of these create anything
+	{Method: http.MethodPost, Path: "/recommendSpec"},
+	{Method: http.MethodGet, Path: "/recommendSpecOptions"},
+	{Method: http.MethodPost, Path: "/recommendAlternativeNodeConfig"},
+	{Method: http.MethodPost, Path: "/specImagePairReview"},
+	{Method: http.MethodGet, Path: "/provisioning/risk/:specId"},
+	{Method: http.MethodPost, Path: "/ns/:nsId/infraDynamicReview"},
+
+	// GPU-VM infra
+	{Method: http.MethodGet, Path: "/ns/:nsId/infra", Query: []string{"option"}},
+	{Method: http.MethodGet, Path: "/ns/:nsId/infra/:infraId", Query: []string{"option"}},
+	{Method: http.MethodGet, Path: "/ns/:nsId/infra/:infraId/node/:nodeId"},
+	{Method: http.MethodPost, Path: "/ns/:nsId/infraDynamic", OnReview: reviewRewrite, ReviewPath: "/ns/:nsId/infraDynamicReview"},
+	{Method: http.MethodDelete, Path: "/ns/:nsId/infra/:infraId", OnReview: reviewDeny},
+	{Method: http.MethodPost, Path: "/ns/:nsId/cmd/infra/:infraId", OnReview: reviewDeny},
+}
+
+// aiappRoutes are the AI-App APIs used by AI-Web, under /aiweb/api/aiapp.
+// AI-App has its own dry-run gate, so its changing calls are forwarded in both modes.
+var aiappRoutes = []route{
+	{Method: http.MethodGet, Path: "/readyz"},
+	{Method: http.MethodGet, Path: "/status"},
+
+	{Method: http.MethodGet, Path: "/runtimes"},
+	{Method: http.MethodGet, Path: "/runtimes/:runtimeId"},
+	{Method: http.MethodGet, Path: "/models", Query: modelQuery},
+	{Method: http.MethodPost, Path: "/models"},
+	{Method: http.MethodGet, Path: "/models/:modelId"},
+	{Method: http.MethodDelete, Path: "/models/:modelId"},
+	{Method: http.MethodGet, Path: "/models/:modelId/artifacts/:artifactId/compose"},
+	{Method: http.MethodGet, Path: "/catalog/sync"},
+	{Method: http.MethodPost, Path: "/catalog/sync"},
+
+	{Method: http.MethodGet, Path: "/apps", Query: pageQuery},
+	{Method: http.MethodPost, Path: "/apps", Body: uploadBody},
+	{Method: http.MethodGet, Path: "/apps/:name"},
+	{Method: http.MethodDelete, Path: "/apps/:name"},
+	{Method: http.MethodGet, Path: "/apps/:name/versions/:version"},
+
+	{Method: http.MethodGet, Path: "/deployments", Query: deployQuery},
+	{Method: http.MethodPost, Path: "/deployments"},
+	{Method: http.MethodGet, Path: "/deployments/:id"},
+	{Method: http.MethodDelete, Path: "/deployments/:id"},
+	{Method: http.MethodGet, Path: "/deployments/:id/logs"},
+	{Method: http.MethodGet, Path: "/deployments/:id/progress"},
+	{Method: http.MethodPost, Path: "/deployments/:id/control"},
+	{Method: http.MethodGet, Path: "/endpoints", Query: endpointQuery},
+
+	{Method: http.MethodGet, Path: "/engine/card"},
+	{Method: http.MethodGet, Path: "/engine/runs", Query: pageQuery},
+	{Method: http.MethodGet, Path: "/engine/runs/:runId"},
+	{Method: http.MethodPost, Path: "/engine/workflows/:workflow", Query: []string{"nsId"}},
+	{Method: http.MethodGet, Path: "/archive", Query: pageQuery},
+	{Method: http.MethodGet, Path: "/archive/:runId"},
+	{Method: http.MethodGet, Path: "/tools"},
+}

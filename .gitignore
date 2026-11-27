@@ -1,0 +1,14 @@
+# local settings and secrets
+.env
+*.env
+!conf/template-setup.env
+*.pem
+*.key
+
+# build output
+/bin/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
